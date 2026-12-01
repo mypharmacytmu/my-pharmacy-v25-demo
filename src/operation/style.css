@@ -39,3 +39,6 @@
 .result-modal .result-score { font-size: clamp(2.6rem, 8vw, 4.5rem); font-weight: 800; color: #146348; margin: .35rem 0; }
 .result-modal .operation-summary { max-height: 55dvh; padding-right: .6rem; overflow: auto; }
 .result-modal .actions { margin-top: .9rem; }
+.result-modal[open] { animation: scorecard-appear .22s ease-out; }
+@keyframes scorecard-appear { from { opacity: 0; transform: translateY(.5rem); } }
+@media (prefers-reduced-motion: reduce) { .result-modal[open] { animation: none; } }

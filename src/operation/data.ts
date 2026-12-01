@@ -67,8 +67,8 @@ export async function loadPatientDialogue(
   try {
     const data = validateDialogue(await read('simulation/dialogue.json', signal));
     const expected = mode === 'personal' ? data.personalSourceVersion : data.teacherVersion;
-    return expected === version ? data.cases : {};
+    return expected === version ? data : undefined;
   } catch {
-    return {};
+    return undefined;
   }
 }

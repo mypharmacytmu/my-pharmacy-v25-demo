@@ -51,7 +51,7 @@ export function Patient({ entering, reducedMotion, onArrive, onTalk, canTalk, ta
   });
   return <group ref={figure} name="operation-patient"
     position={[patientRoute.x, 0, entering && !reducedMotion ? patientRoute.entry : patientRoute.desk]}
-    rotation-y={Math.PI}>
+    rotation-y={Math.PI} scale={1.12}>
     <Part position={[0, 1.4, 0]} size={[0.35, 0.38, 0.33]} color="#edb79b" round />
     <Part position={[0, 1.52, -0.045]} size={[0.37, 0.22, 0.33]} color="#503d38" round />
     <Part position={[0, 0.94, 0]} size={[0.38, 0.45, 0.26]} color="#438c81" />
@@ -63,7 +63,7 @@ export function Patient({ entering, reducedMotion, onArrive, onTalk, canTalk, ta
         <Part position={[0, -0.665, 0.045]} size={[0.17, 0.11, 0.25]} color="#f4ead8" />
       </group>
     </group>)}
-    {canTalk && <Html portal={overlay} center position={[0, 1.91, 0]} style={{ pointerEvents: 'auto' }}>
+    {canTalk && <Html portal={overlay} center position={[0, 2.58, 0]} style={{ pointerEvents: 'auto' }}>
       <button className="patient-marker" aria-label={talked ? '重看病患對話' : '開啟病患對話'}
         onPointerDown={(event) => event.stopPropagation()} onClick={onTalk}>{talked ? '…' : '！'}</button>
     </Html>}

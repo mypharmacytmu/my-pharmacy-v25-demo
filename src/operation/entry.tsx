@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Game } from '../model';
+import { activateC05 } from '../c05';
 import { loadTeacherVersion, type TeacherLoadResult } from '../simulation/teacher-loader';
 import { createPersonalSession } from '../simulation/personal-session';
 import { createTeacherSession } from '../simulation/teacher-session';
@@ -16,11 +17,15 @@ export function PersonalStart({ game, onStart, onBack }: {
       if (request.signal.aborted) return;
       if (plan.status === 'cannot_start') {
         setMessage(plan.diagnostics.length
-          ? '無法開始：案例所需教學或安全資料不足，請教師檢查映射。這不代表庫存不足。'
+          ? `無法開始：請教師檢查以下案例的教學或安全映射。 ${
+            plan.diagnostics.map((item) => `${item.caseId}（${
+              item.medicineIds.map((id) => game.catalog.find((medicine) => medicine.id === id)?.genericName ?? id).join('、')
+            }）`).join('、')
+          }`
           : '無法開始：目前沒有符合設定、已開放的個人練習案例。');
         return;
       }
-      onStart({ mode: 'personal', session: createPersonalSession(plan), taxonomy, scene: snapshotScene(plan.snapshot, game) });
+      onStart({ mode: 'personal', session: createPersonalSession(plan), taxonomy, scene: activateC05(snapshotScene(plan.snapshot, game)) });
     }).catch((error: unknown) => {
       if (request.signal.aborted) return;
       console.debug('Personal practice load failed', error);
