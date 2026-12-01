@@ -1,4 +1,5 @@
 import { defineConfig } from '@playwright/test';
+const deployedUrl = process.env.DEMO_PAGES_URL;
 const executablePath = process.env.PHARMACY_CHROMIUM;
 export default defineConfig({
   testDir: 'tests',
@@ -6,7 +7,7 @@ export default defineConfig({
   workers: 1,
   timeout: 90000,
   use: {
-    baseURL: 'http://127.0.0.1:4193/my-pharmacy-v25-demo/',
+    baseURL: deployedUrl ?? 'http://127.0.0.1:4193/my-pharmacy-v25-demo/',
     acceptDownloads: true,
     launchOptions: {
       executablePath,
@@ -17,7 +18,7 @@ export default defineConfig({
       ],
     },
   },
-  webServer: {
+  webServer: deployedUrl ? undefined : {
     command: 'npm run preview -- --host 127.0.0.1 --port 4193 --strictPort',
     url: 'http://127.0.0.1:4193/my-pharmacy-v25-demo/',
     timeout: 30000,

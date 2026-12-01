@@ -27,6 +27,8 @@ jobs:
           path: dist
   deploy:
     needs: verify
+    outputs:
+      url: ${{ steps.pages.outputs.page_url }}
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -37,3 +39,23 @@ jobs:
     steps:
       - id: pages
         uses: actions/deploy-pages@v4
+  verify-live:
+    needs: deploy
+    runs-on: ubuntu-latest
+    env:
+      DEMO_PAGES_URL: ${{ needs.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Verify deployed HTTPS resources
+        run: |
+          case "$DEMO_PAGES_URL" in https://*/) ;; *) exit 1 ;; esac
+          for path in '' simulation/index.json simulation/personal.json simulation/versions/demo-teacher-v1.json; do
+            curl --fail --silent --show-error --retry 5 --retry-all-errors "${DEMO_PAGES_URL}${path}" -o /dev/null
+          done
+      - run: npm run e2e

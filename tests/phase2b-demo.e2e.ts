@@ -19,6 +19,7 @@ async function openDemo(page: Page, path = './') {
     };
   });
   await page.goto(path);
+  await expect(page).toHaveTitle('My Pharmacy v25｜測試用 DEMO');
   await expect(page.getByRole('note').filter({ hasText: warning })).toBeVisible();
   const index = await page.request.get('./simulation/index.json');
   expect(index.ok()).toBeTruthy();
