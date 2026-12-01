@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { formLabel } from '../model';
 import { download } from '../download';
 import { availableInventory, checkSafety } from '../simulation/engine';
 import { operationAttempts, operationCases, operationSnapshot, operationTotals, type OperationRun } from './run';
@@ -19,7 +20,8 @@ export function operationReport(run: OperationRun) {
   const personal = run.mode === 'personal';
   const version = personal ? run.session.plan.sourceVersion : run.session.version.version;
   const cases = operationCases(run);
-  const stock = availableInventory(operationSnapshot(run));
+  const snapshot = operationSnapshot(run);
+  const stock = availableInventory(snapshot);
   const taxonomy = personal ? run.taxonomy : run.session.publication.edition.taxonomy;
   const label = (id: string) => taxonomy.indications.find((item) => item.id === id)?.label ?? id;
   const display = (items: readonly string[]) => items.map(label).join('、') || '無';
@@ -49,6 +51,14 @@ export function operationReport(run: OperationRun) {
       `準確率 ${formatScore(scoring.accuracy)}% · 速度分 ${formatScore(scoring.speedScore)} · 本題總分 ${formatScore(scoring.score)}`,
       `實際作答時間 ${formatScore(scoring.elapsedSeconds)} 秒`,
     ];
+    if (question.kind === 'otc') {
+      lines.push(`合格答案須涵蓋：${display(question.requiredIndicationIds)}，最多 ${question.maxDistinctMedicines} 項`);
+      const classes = question.allergyDrugClassIds.map((id) => taxonomy.drugClasses.find((item) => item.id === id)?.label ?? id);
+      lines.push(`安全條件：過敏分類 ${classes.join('、') || '未指定'} · 懷孕 ${{ yes: '是', no: '否', unknown: '未知' }[question.pregnancy]}`);
+    } else {
+      const answer = snapshot.medicines.find((item) => item.id === question.answerMedicineId);
+      if (answer) lines.push(`正確處方：${answer.genericName} · ${answer.strength} · ${formLabel(answer.dosageFormId)}`);
+    }
     if (detail.kind === 'otc') {
       lines.push(`已涵蓋：${display(detail.covered)}`, `尚缺：${display(detail.missing)}`,
         `安全違規：${detail.ineligible.map(({ medicineId, reasons }) =>
@@ -72,12 +82,12 @@ export function operationReport(run: OperationRun) {
     lines.push(`教師解析：${question.explanation}`);
     return { id: question.id, title: `第 ${index + 1} 題｜${question.title}`, lines };
   });
-  return { summary, items };
+  return { summary, items, score: formatScore(totals.percentage), count: totals.questions,
+    studentName: run.mode === 'teacher' ? run.session.studentName : undefined };
 }
 
 type Report = ReturnType<typeof operationReport>;
 type ReviewItem = Report['items'][number];
-type PngLine = { text: string; heading: boolean };
 
 export function OperationReview({ item }: { item: ReviewItem }) {
   return <article className="operation-review">
@@ -86,79 +96,76 @@ export function OperationReview({ item }: { item: ReviewItem }) {
   </article>;
 }
 
-function pngPages(report: Report) {
-  const canvas = document.createElement('canvas');
-  const context = canvas.getContext('2d');
-  if (!context) throw new Error('Canvas 2D unavailable');
-  const lines: PngLine[] = [
-    ...report.summary.map((text) => ({ text, heading: false })),
-    ...report.items.flatMap((item) => [
-      { text: item.title, heading: true }, ...item.lines.map((text) => ({ text, heading: false })),
-    ]),
-  ];
-  const wrapped: PngLine[] = [];
-  for (const { text, heading } of lines) {
-    context.font = `${heading ? '700' : '400'} 21px sans-serif`;
-    for (const paragraph of text.split('\n')) {
-      let row = '';
-      for (const character of paragraph) {
-        if (context.measureText(row + character).width > 810 && row) {
-          wrapped.push({ text: row, heading });
-          row = '';
-        }
-        row += character;
-      }
-      wrapped.push({ text: row, heading });
-    }
-  }
-  const pages: PngLine[][] = [];
-  for (let index = 0; index < wrapped.length; index += 32) pages.push(wrapped.slice(index, index + 32));
-  return pages;
-}
+const cardTitle = 'My Pharmacy v25｜測試用 DEMO';
+const caution = '工程測試版本，教材及藥品安全資料尚未經教師臨床審核，不可作為實際用藥建議。';
 
-async function exportPng(lines: readonly PngLine[], number: number, pages: number) {
+async function exportPng(report: Report, date: string) {
   const canvas = document.createElement('canvas');
   canvas.width = 1800;
-  canvas.height = (126 + lines.length * 35) * 2;
+  canvas.height = 720;
   const context = canvas.getContext('2d');
   if (!context) throw new Error('Canvas 2D unavailable');
   context.scale(2, 2);
-  context.fillStyle = '#f4faf6';
-  context.fillRect(0, 0, 900, canvas.height / 2);
-  context.fillStyle = '#143c30';
+  context.fillStyle = '#f0f8ef';
+  context.fillRect(0, 0, 900, 360);
+  context.fillStyle = '#173c30';
   context.font = '700 32px sans-serif';
-  context.fillText('My Pharmacy｜營業成果', 42, 54);
-  for (const [index, line] of lines.entries()) {
-    context.font = `${line.heading ? '700' : '400'} 21px sans-serif`;
-    context.fillText(line.text, 42, 104 + index * 35);
-  }
-  if (pages > 1) {
-    context.font = '400 16px sans-serif';
-    context.fillText(`第 ${number}／${pages} 頁`, 42, 105 + lines.length * 35);
-  }
+  context.fillText(cardTitle, 42, 58);
+  context.font = '400 25px sans-serif';
+  context.fillText(report.studentName ? `${report.studentName} 藥師` : '藥師', 42, 112, 810);
+  context.font = '700 66px sans-serif';
+  context.fillText(`${report.score} 分`, 42, 200);
+  context.font = '400 25px sans-serif';
+  context.fillText(`完成 ${report.count} 題 · ${date}`, 42, 252, 810);
+  context.font = '400 18px sans-serif';
+  context.fillText(caution, 42, 317, 810);
   const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(
     (value) => value ? resolve(value) : reject(new Error('PNG encoding failed')), 'image/png',
   ));
-  download(blob, `My-Pharmacy-營業成果${pages > 1 ? '-' + number : ''}.png`);
+  download(blob, 'My-Pharmacy-成績卡.png');
 }
 
 export function OperationResults({ report }: { report: Report }) {
-  const pages = useMemo(() => {
-    try { return pngPages(report); } catch { return []; }
-  }, [report]);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const reopen = useRef<HTMLButtonElement>(null);
+  const [details, setDetails] = useState(false);
   const [error, setError] = useState('');
-  return <section className="panel operation-summary">
-    <h1>整場營業結果</h1>
-    {report.summary.map((line, index) => <p key={index}>{line}</p>)}
-    <div className="actions">
-      {pages.map((lines, index) => <button key={index} className="primary" onClick={async () => {
-        setError('');
-        try { await exportPng(lines, index + 1, pages.length); }
-        catch { setError('無法產生成績 PNG，請重試。'); }
-      }}>{pages.length === 1 ? '下載 PNG' : `下載 PNG 第 ${index + 1} 頁`}</button>)}
-    </div>
-    {pages.length === 0 && <p role="alert">此瀏覽器無法產生成績 PNG。</p>}
-    {error && <p role="alert">{error}</p>}
-    {report.items.map((item) => <OperationReview key={item.id} item={item} />)}
+  const [date] = useState(() => new Intl.DateTimeFormat('zh-TW', { dateStyle: 'medium' }).format(new Date()));
+  useLayoutEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
+
+  function close() {
+    dialog.current?.close();
+    reopen.current?.focus();
+  }
+
+  return <section>
+    <button ref={reopen} onClick={() => dialog.current?.showModal()}>開啟營業成果</button>
+    <dialog ref={dialog} className="medicine-label result-modal" aria-labelledby="result-title"
+      onCancel={(event) => { event.preventDefault(); close(); }}>
+      <h1 id="result-title">{report.studentName ? `${report.studentName}藥師，辛苦了！` : '藥師，辛苦了！'}</h1>
+      {details ? <div className="operation-summary">
+        {report.summary.map((line, index) => <p key={index}>{line}</p>)}
+        {report.items.map((item) => <OperationReview key={item.id} item={item} />)}
+      </div> : <>
+        <p>你這次的營業成績是……</p>
+        <p className="result-score">{report.score} 分！</p>
+        <p>完成 {report.count} 題</p>
+        <p>每次練習都能讓下一次服務更熟練。</p>
+      </>}
+      <div className="actions">
+        <button onClick={() => setDetails(!details)}>{details ? '返回成績卡' : '查看詳細解析'}</button>
+        <button className="primary" onClick={async () => {
+          setError('');
+          try { await exportPng(report, date); }
+          catch { setError('無法產生成績 PNG，請重試。'); }
+        }}>下載成績卡</button>
+        <button onClick={close}>關閉</button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </dialog>
   </section>;
 }

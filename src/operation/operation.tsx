@@ -9,7 +9,7 @@ import {
   addDraftMedicine, operationAttempts, operationCases, operationQuestion, operationSnapshot,
   operationTransition, questionClock, selectableSlot, type OperationEvent, type OperationRun,
 } from './run';
-import { formatScore, operationReport, OperationReview, OperationResults } from './report';
+import { formatScore, operationReport, OperationResults } from './report';
 
 const blockedMessages = {
   empty_answer: '請先選取藥品，或使用適用的無法供應選項。',
@@ -85,7 +85,7 @@ function Question({ run, question, dialogue, dispatch }: {
   const [highlightedSlot, setHighlightedSlot] = useState<number>();
   const [pendingSlot, setPendingSlot] = useState<number>();
   const sceneFocus = useRef<HTMLDivElement>(null);
-  const readClock = useRef<() => number>(() => NaN);
+  const readClock = useRef<(() => number) | null>(null);
   const startHeading = useRef<HTMLHeadingElement>(null);
   const runIndex = run.session.activeIndex;
   const mode = run.mode;
@@ -117,7 +117,7 @@ function Question({ run, question, dialogue, dispatch }: {
     patientDialog.current?.close();
     if (answering) setReopen(false);
     else if (start) {
-      readClock.current = questionClock();
+      readClock.current ??= questionClock();
       setPhase('answering');
     } else setPhase('waiting_for_dialog');
     if (talkOrigin.current?.isConnected) talkOrigin.current.focus();
@@ -144,7 +144,7 @@ function Question({ run, question, dialogue, dispatch }: {
   useEffect(() => {
     if (!canChoose) return;
     const sample = () => {
-      const seconds = readClock.current();
+      const seconds = readClock.current?.() ?? NaN;
       if (Number.isFinite(seconds)) setElapsed(seconds);
     };
     const timer = window.setInterval(sample, 200);
@@ -187,11 +187,16 @@ function Question({ run, question, dialogue, dispatch }: {
     <p className="eyebrow">{mode === 'personal' ? '個人藥局營業體驗' : '教師指定藥局評量'}</p>
     <h1 ref={startHeading} tabIndex={-1}>{locked ? '服務完成' : answering ? '病患服務' : '接待病患'}</h1>
     <p>第 {runIndex + 1}／{operationCases(run).length} 題 · {question.kind === 'otc' ? 'OTC' : 'RX'}</p>
-    {mode === 'personal' && <p>
+    {mode === 'personal' && <><p>
       預定 {run.session.plan.planned.otc + run.session.plan.planned.prescription} 題，
       實際 {run.session.plan.actual.otc + run.session.plan.actual.prescription} 題
-      {run.session.plan.diagnostics.length > 0 && '。部分案例因資料不足略過，這不代表庫存不足。'}
-    </p>}
+    </p>{run.session.plan.diagnostics.length > 0 && <details>
+      <summary>需要教師補充的教學資料</summary>
+      <ul>{run.session.plan.diagnostics.map((item) => <li key={item.caseId}>
+        {item.caseId}：{item.reason === 'feasibility_indeterminate' ? '缺少供應判斷資料' : '缺少可選藥品的評分資料'}
+        {item.medicineIds.length > 0 && `（${item.medicineIds.map((id) => run.scene.catalog.find((m) => m.id === id)?.genericName ?? id).join('、')}）`}
+      </li>)}</ul>
+    </details>}</>}
     <div className="operation-grid">
       <div>
         <div className="actions operation-tools">
@@ -268,17 +273,15 @@ function Question({ run, question, dialogue, dispatch }: {
               {draft?.kind === 'unavailable' ? '取消無法供應' : decline}
             </button>}
             <button className="primary" onClick={() => setMessage(dispatch({
-              type: 'submit', caseId: question.id, elapsedSeconds: readClock.current(),
+              type: 'submit', caseId: question.id, elapsedSeconds: readClock.current?.() ?? NaN,
             }))}>提交答案</button>
           </div>
         </>}
         {message && <p role="alert">{message}</p>}
         {attempt && <>
-          <p role="status">已提交，答案已鎖定。</p>
-          {attempt.notice && <p role="status">{attempt.notice}</p>}
-          <OperationReview item={operationReport(run).items[runIndex]} />
+          <p role="status">已完成這位病患的服務！</p>
           <button className="primary" onClick={() => dispatch({ type: 'next', caseId: question.id })}>
-            {runIndex + 1 === operationCases(run).length ? '查看整場結果' : '下一題'}
+            {runIndex + 1 === operationCases(run).length ? '結束營業，查看成果' : '接待下一位'}
           </button>
         </>}
         </>}
