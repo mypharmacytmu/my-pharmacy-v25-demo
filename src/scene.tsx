@@ -17,6 +17,7 @@ import {
 import { c05Plan, c05Positions, c05Room, c05View, planPoint, type PlanBox } from './c05';
 import { displayFor } from './display';
 import { Packaging } from './packaging';
+import { Patient, type PatientProps } from './operation/patient';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import {
   type Game,
@@ -497,6 +498,7 @@ export function Scene({
   onSlot,
   highlight,
   highlightedSlot,
+  patient,
 }: {
   game: Game;
   rack?: Rack;
@@ -507,6 +509,7 @@ export function Scene({
   onSlot?: (i: number) => void;
   highlight?: boolean;
   highlightedSlot?: number;
+  patient?: PatientProps;
 }) {
   const c05 = game.layout === 'c05';
   const layoutPositions = c05 ? c05Positions : positions;
@@ -563,6 +566,7 @@ export function Scene({
         ) : (
           <>
             {c05 ? <C05Room overlay={overlay} /> : <Room overlay={overlay} />}
+            {c05 && patient && <Patient {...patient} overlay={overlay} />}
             <RoomPackages game={game} layoutPositions={layoutPositions} onRack={onRack} />
             {layoutPositions.map((position) => {
               const item = game.racks.find((r) => r.id === position.id);

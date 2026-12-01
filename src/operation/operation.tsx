@@ -1,4 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { fallbackDialogue, type PatientDialogue } from './dialogue';
+import { loadPatientDialogue } from './data';
+import { arrivalSeconds } from './patient';
 import { formLabel, type Medicine, type RackId } from '../model';
 import { Scene } from '../scene';
 import type { SimulationCase, StudentAnswer } from '../simulation/model';
@@ -22,6 +25,15 @@ const decline = '抱歉，這個我們藥局沒有賣';
 export function Operation({ initial, onExit }: { initial: OperationRun; onExit: () => void }) {
   const [run, setRun] = useState(initial);
   const latest = useRef(run);
+  const [dialogues, setDialogues] = useState<Record<string, PatientDialogue>>({});
+  const version = run.mode === 'personal' ? run.session.plan.sourceVersion : run.session.version.version;
+  useEffect(() => {
+    const request = new AbortController();
+    void loadPatientDialogue(run.mode, version, request.signal).then((cases) => {
+      if (!request.signal.aborted) setDialogues(cases);
+    });
+    return () => request.abort();
+  }, [run.mode, version]);
   const unfinished = run.session.attempts.length < operationCases(run).length;
   const question = operationQuestion(run);
   useEffect(() => {
@@ -48,20 +60,27 @@ export function Operation({ initial, onExit }: { initial: OperationRun; onExit: 
   return <section className="operation">
     <button onClick={leave}>離開營業模式</button>
     {question
-      ? <Question key={question.id} run={run} question={question} dispatch={dispatch} />
+      ? <Question key={question.id} run={run} question={question} dialogue={Object.hasOwn(dialogues, question.id) ? dialogues[question.id] : fallbackDialogue} dispatch={dispatch} />
       : <OperationResults report={operationReport(run)} />}
   </section>;
 }
 
-function Question({ run, question, dispatch }: {
+function Question({ run, question, dialogue, dispatch }: {
   run: OperationRun;
   question: SimulationCase;
+  dialogue: PatientDialogue;
   dispatch: (event: OperationEvent) => string;
 }) {
   const [rackId, setRackId] = useState<RackId>();
   const [view, setView] = useState<'overview' | 'entrance'>('overview');
   const [reset, setReset] = useState(0);
   const [elapsed, setElapsed] = useState(0);
+  const [phase, setPhase] = useState<'entering' | 'waiting_for_dialog' | 'dialog_open' | 'answering'>('entering');
+  const [reopen, setReopen] = useState(false);
+  const [reducedMotion] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const patientDialog = useRef<HTMLDialogElement>(null);
+  const talkFallback = useRef<HTMLButtonElement>(null);
+  const talkOrigin = useRef<HTMLElement>(null);
   const [message, setMessage] = useState('');
   const [highlightedSlot, setHighlightedSlot] = useState<number>();
   const [pendingSlot, setPendingSlot] = useState<number>();
@@ -72,6 +91,38 @@ function Question({ run, question, dispatch }: {
   const mode = run.mode;
   const attempt = operationAttempts(run)[runIndex];
   const locked = Boolean(attempt);
+  const answering = phase === 'answering';
+  const canChoose = answering && !locked;
+  const dialogueOpen = phase === 'dialog_open' || reopen;
+  const arrived = () => setPhase((value) => value === 'entering' ? 'waiting_for_dialog' : value);
+  useEffect(() => {
+    if (phase !== 'entering') return;
+    // The timer is also the non-WebGL/legacy fallback, independent from the scoring clock.
+    const timer = window.setTimeout(arrived, reducedMotion || run.scene.layout !== 'c05' ? 0 : (arrivalSeconds + 0.65) * 1000);
+    return () => window.clearTimeout(timer);
+  }, [phase, reducedMotion, run.scene.layout]);
+  useLayoutEffect(() => {
+    if (!dialogueOpen) return;
+    const dialog = patientDialog.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [dialogueOpen]);
+  function talk() {
+    if (phase !== 'waiting_for_dialog' && !canChoose) return;
+    talkOrigin.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (answering) setReopen(true);
+    else setPhase('dialog_open');
+  }
+  function closePatient(start = false) {
+    patientDialog.current?.close();
+    if (answering) setReopen(false);
+    else if (start) {
+      readClock.current = questionClock();
+      setPhase('answering');
+    } else setPhase('waiting_for_dialog');
+    if (talkOrigin.current?.isConnected) talkOrigin.current.focus();
+    else talkFallback.current?.focus();
+  }
   const draft = run.session.draft;
   const ids = draft?.kind === 'medicines' ? draft.medicineIds : [];
   const limit = question.kind === 'otc' ? question.maxDistinctMedicines : 1;
@@ -87,13 +138,11 @@ function Question({ run, question, dispatch }: {
   const allergy = (id: string) => taxonomy?.drugClasses.find((item) => item.id === id)?.label ?? id;
 
   useLayoutEffect(() => {
-    // The case, draft controls and accessible shelf controls are now mounted.
-    readClock.current = questionClock();
     startHeading.current?.focus();
   }, []);
 
   useEffect(() => {
-    if (locked) return;
+    if (!canChoose) return;
     const sample = () => {
       const seconds = readClock.current();
       if (Number.isFinite(seconds)) setElapsed(seconds);
@@ -106,13 +155,13 @@ function Question({ run, question, dispatch }: {
       document.removeEventListener('visibilitychange', sample);
       window.removeEventListener('focus', sample);
     };
-  }, [locked]);
+  }, [canChoose]);
 
   function change(answer: StudentAnswer | null) {
     setMessage(dispatch({ type: 'draft', caseId: question.id, answer }));
   }
   function pickSlot(index: number) {
-    if (locked || !rack) return;
+    if (!canChoose || !rack) return;
     const id = selectableSlot(snapshot, rack.id, index);
     if (id) setPendingSlot(index);
   }
@@ -124,6 +173,7 @@ function Question({ run, question, dispatch }: {
     closeLabel();
   }
   function openRack(id?: RackId) {
+    if (id && !answering) return;
     setHighlightedSlot(undefined);
     setPendingSlot(undefined);
     setRackId(id);
@@ -133,9 +183,9 @@ function Question({ run, question, dispatch }: {
     setReset((previous) => previous + 1);
   }
 
-  return <>
+  return <div data-service-state={locked ? 'submitted' : phase}>
     <p className="eyebrow">{mode === 'personal' ? '個人藥局營業體驗' : '教師指定藥局評量'}</p>
-    <h1 ref={startHeading} tabIndex={-1}>{question.title}</h1>
+    <h1 ref={startHeading} tabIndex={-1}>{locked ? '服務完成' : answering ? '病患服務' : '接待病患'}</h1>
     <p>第 {runIndex + 1}／{operationCases(run).length} 題 · {question.kind === 'otc' ? 'OTC' : 'RX'}</p>
     {mode === 'personal' && <p>
       預定 {run.session.plan.planned.otc + run.session.plan.planned.prescription} 題，
@@ -145,15 +195,19 @@ function Question({ run, question, dispatch }: {
     <div className="operation-grid">
       <div>
         <div className="actions operation-tools">
+          {(phase === 'waiting_for_dialog' || canChoose) &&
+            <button ref={talkFallback} onClick={talk}>{answering ? '重看需求' : '與病患對話'}</button>}
           {rack && <button onClick={() => openRack()}>返回藥局總覽</button>}
           {run.scene.layout === 'c05' && !rack && <button onClick={() => camera('entrance')}>入口視角</button>}
           <button onClick={() => camera('overview')}>恢復預設視角</button>
         </div>
         <div ref={sceneFocus} tabIndex={-1}>
           <Scene game={run.scene} rack={rack} reset={reset} view={view} onRack={openRack}
-            highlightedSlot={highlightedSlot} onSlot={locked ? undefined : pickSlot} />
+            highlightedSlot={highlightedSlot} onSlot={canChoose ? pickSlot : undefined}
+            patient={{ entering: phase === 'entering', reducedMotion, onArrive: arrived,
+              onTalk: talk, canTalk: phase === 'waiting_for_dialog' || canChoose, talked: answering }} />
         </div>
-        {!rack && <nav className="position-list" aria-label="選擇藥架">
+        {!rack && answering && <nav className="position-list" aria-label="選擇藥架">
           {run.scene.racks.map(({ id, name }) =>
             <button key={id} onClick={() => openRack(id)}>{id}{name && ` · ${name}`}</button>)}
         </nav>}
@@ -177,8 +231,13 @@ function Question({ run, question, dispatch }: {
               </li>;
             })}</ul>}
         </section>}
-        <h2>案例與作答</h2>
-        <p className="operation-prompt">{question.prompt}</p>
+        {!answering && <p role="status">{phase === 'entering' ? '病患正走向服務櫃檯…' : '請與病患對話，確認後開始服務。'}</p>}
+        {answering && <>
+        <h2>{question.kind === 'otc' ? '病患需求' : '處方箋'}</h2>
+        <p className={question.kind === 'prescription' ? 'operation-prompt prescription-sheet' : 'operation-prompt'}>
+          {question.kind === 'prescription' && <strong aria-hidden="true">Rx</strong>}
+          {question.prompt}
+        </p>
         {question.kind === 'otc' && <>
           <p>需求：{question.requiredIndicationIds.map(indication).join('、')}</p>
           <p>過敏分類：{question.allergyDrugClassIds.map(allergy).join('、') || '未指定'}</p>
@@ -186,7 +245,10 @@ function Question({ run, question, dispatch }: {
         </>}
         <p>品項上限 {limit} · 目標 {question.targetSeconds} 秒</p>
         <p>經過 <output aria-label="作答秒數">{formatScore(attempt?.scoring.elapsedSeconds ?? elapsed)}</output> 秒</p>
-        <label className="operation-patience">病患耐心
+        <label className="operation-patience" data-tone={
+          (attempt?.scoring.elapsedSeconds ?? elapsed) >= question.targetSeconds ? (locked ? 'red' : 'expired') :
+            elapsed >= question.targetSeconds * 0.8 ? 'red' : elapsed >= question.targetSeconds * 0.5 ? 'yellow' : 'green'
+        }>病患耐心
           <progress max={question.targetSeconds}
             value={Math.max(0, question.targetSeconds - (attempt?.scoring.elapsedSeconds ?? elapsed))} />
         </label>
@@ -219,11 +281,19 @@ function Question({ run, question, dispatch }: {
             {runIndex + 1 === operationCases(run).length ? '查看整場結果' : '下一題'}
           </button>
         </>}
+        </>}
       </aside>
     </div>
     {pendingMedicine && <MedicineLabel medicine={pendingMedicine} atLimit={atLimit}
       onCancel={closeLabel} onConfirm={confirmSelection} restoreFocus={() => sceneFocus.current?.focus()} />}
-  </>;
+    {dialogueOpen && <dialog ref={patientDialog} className="medicine-label patient-dialog" aria-labelledby="patient-dialog-title"
+      onCancel={(event) => { event.preventDefault(); closePatient(); }}>
+      <h2 id="patient-dialog-title">{dialogue.name}</h2>
+      <p className="patient-speech">{dialogue.speech}</p>
+      {!answering && <button onClick={() => closePatient()}>稍後</button>}
+      <button className="primary" onClick={() => closePatient(true)}>{answering ? '返回服務' : '了解需求，開始服務'}</button>
+    </dialog>}
+  </div>;
 }
 
 function MedicineLabel({ medicine, atLimit, onCancel, onConfirm, restoreFocus }: {

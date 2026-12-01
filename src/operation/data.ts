@@ -1,3 +1,4 @@
+import { validateDialogue } from './dialogue';
 import { identity, type Game } from '../model';
 import { planPersonalPractice, type PersonalCaseSource, type PersonalPracticeConfig } from '../simulation/personal-practice';
 import type { PrescriptionIdentity } from '../simulation/model';
@@ -58,4 +59,16 @@ export function planPersonalResource(game: Game, resource: PersonalPracticeResou
 export async function loadPersonalPractice(game: Game, signal?: AbortSignal) {
   const resource = await read('simulation/personal.json', signal) as PersonalPracticeResource;
   return { plan: planPersonalResource(game, resource), taxonomy: structuredClone(resource.source.taxonomy) };
+}
+
+export async function loadPatientDialogue(
+  mode: 'personal' | 'teacher', version: string, signal: AbortSignal,
+) {
+  try {
+    const data = validateDialogue(await read('simulation/dialogue.json', signal));
+    const expected = mode === 'personal' ? data.personalSourceVersion : data.teacherVersion;
+    return expected === version ? data.cases : {};
+  } catch {
+    return {};
+  }
 }

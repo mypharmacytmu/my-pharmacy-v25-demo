@@ -112,7 +112,7 @@ export function Pharmacy({ game, editing, onStartOperation }: {
               editing.onLayout();
             }}>{isC05 ? '切換至舊版場景' : '試玩 C-05 場景'}</button>
           )}
-          {!rack && onStartOperation && <button onClick={onStartOperation}>開始營業</button>}
+          {!rack && onStartOperation && <button className="primary operation-start" onClick={onStartOperation}><span aria-hidden="true">⌂</span> 開始營業</button>}
           {editing && (
             <PharmacyHelp
               hasMedicines={game.catalog.length > 0}

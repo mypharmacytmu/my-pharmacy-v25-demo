@@ -21,3 +21,17 @@
 .medicine-label dt { font-weight: 700; }
 .medicine-label dd { margin: 0 0 .7rem; }
 .medicine-label button { min-height: 44px; }
+.patient-marker { min-width: 46px; min-height: 46px; border-radius: 50%; background: #fff2b2; color: #17342a;
+  border: 2px solid #946413; font-size: 1.25rem; font-weight: 800; box-shadow: 0 2px 8px #142f2455; }
+.patient-dialog { background: #fffaf0; }
+.patient-speech { padding: .8rem; border-radius: 0 1rem 1rem; background: #edf6ef; white-space: pre-wrap; }
+.prescription-sheet { background: #fffdf5; padding: .9rem; border: 1px solid #b9c8bf; border-radius: .6rem; }
+.prescription-sheet strong { display: block; font-size: 1.35rem; }
+.operation-patience progress { accent-color: #188354; }
+.operation-patience[data-tone="yellow"] progress { accent-color: #b87c02; }
+.operation-patience[data-tone="red"] progress, .operation-patience[data-tone="expired"] progress { accent-color: #ba3538; }
+.operation-patience[data-tone="expired"] { color: #a22328; animation: patience-pulse 1.6s ease-in-out infinite alternate; }
+.operation-patience[data-tone="expired"] progress { background: #f8cacc; }
+.operation-patience[data-tone="expired"] progress::-webkit-progress-bar { background: #f8cacc; }
+@keyframes patience-pulse { to { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .operation-patience[data-tone="expired"] { animation: none; } }
