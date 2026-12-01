@@ -291,7 +291,7 @@ function PlanBlock({ bounds, bottom = 0, height, color }: {
     color={color} />;
 }
 
-const C05Room = memo(function C05Room({ overlay, hideEntranceLabel }: { overlay: Overlay; hideEntranceLabel?: boolean }) {
+const C05Room = memo(function C05Room({ overlay, patientPhase }: { overlay: Overlay; patientPhase?: 'entering' | 'present' }) {
   const { width, depth } = c05Room;
   const [doorWest, doorEast] = c05Plan.entrance;
   const rail = 0.12;
@@ -332,7 +332,8 @@ const C05Room = memo(function C05Room({ overlay, hideEntranceLabel }: { overlay:
         ['員工入口', 2.20, 3.65, 0.12],
         ['L 型服務櫃檯', 4.42, 3.38, 1.07],
         ['南側入口', 5.50, 8.50, 2.40],
-      ] as const).filter(([label]) => !hideEntranceLabel || label !== '南側入口').map(([label, x, south, height]) => (
+      ] as const).filter(([label]) => !patientPhase ||
+        (label !== '員工區' && label !== 'L 型服務櫃檯' && (label !== '南側入口' || patientPhase !== 'entering'))).map(([label, x, south, height]) => (
         <Html key={label} portal={overlay} position={planPoint(x, south, height)} center style={{ pointerEvents: 'none' }}>
           <span className="zone-tag">{label}</span>
         </Html>
@@ -565,7 +566,7 @@ export function Scene({
           </>
         ) : (
           <>
-            {c05 ? <C05Room overlay={overlay} hideEntranceLabel={patient?.entering} /> : <Room overlay={overlay} />}
+            {c05 ? <C05Room overlay={overlay} patientPhase={patient ? (patient.entering ? 'entering' : 'present') : undefined} /> : <Room overlay={overlay} />}
             {c05 && patient && <Patient {...patient} overlay={overlay} />}
             <RoomPackages game={game} layoutPositions={layoutPositions} onRack={onRack} />
             {layoutPositions.map((position) => {

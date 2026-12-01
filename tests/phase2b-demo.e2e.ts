@@ -31,6 +31,11 @@ async function openDemo(page: Page, path = './') {
   return publication.edition;
 }
 
+async function startService(page: Page) {
+  await page.getByRole('button', { name: '與病患對話', exact: true }).click();
+  await page.getByRole('button', { name: '了解需求，開始服務' }).click();
+}
+
 async function pick(page: Page, rack: string, slot: number) {
   await page.getByRole('button', { name: rack, exact: true }).click();
   await select3DSlot(page, slot);
@@ -38,16 +43,23 @@ async function pick(page: Page, rack: string, slot: number) {
 }
 
 async function expectResults(page: Page) {
-  await page.getByRole('button', { name: '查看整場結果' }).click();
-  await expect(page.getByText(/整體準確率 100.0%/)).toBeVisible();
-  await expect(page.locator('.operation-summary')).toContainText(warning);
+  await page.getByRole('button', { name: '結束營業，查看成果' }).click();
+  const modal = page.getByRole('dialog');
+  await expect(modal.getByText(/辛苦了！/)).toBeVisible();
+  await expect(modal.getByText('完成 2 題', { exact: true })).toBeVisible();
+  await expect(modal.getByText(/教師解析/)).toHaveCount(0);
+  const score = await modal.locator('.result-score').innerText();
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: '下載 PNG', exact: true }).click();
+  await modal.getByRole('button', { name: '下載成績卡', exact: true }).click();
   expect(await sharp(await readFile((await (await download).path())!)).metadata())
-    .toMatchObject({ format: 'png', width: 1800 });
+    .toMatchObject({ format: 'png', width: 1800, height: 720 });
   const drawn = await page.evaluate(() => (window as unknown as { demoPngLines: string[] }).demoPngLines);
   expect(drawn.join('')).toContain(warning);
-  expect(drawn.join('')).toContain('整體準確率 100.0%');
+  expect(drawn).toContain(score.replace('！', ''));
+  expect(drawn.join('')).not.toContain('教師解析');
+  await modal.getByRole('button', { name: '查看詳細解析' }).click();
+  await expect(modal.getByText(/整體準確率 100.0%/)).toBeVisible();
+  await expect(modal.getByText(/教師解析/)).toHaveCount(2);
 }
 
 test('teacher fixed order uses the five imported placements and rejects edit operations', async ({ page }) => {
@@ -58,16 +70,26 @@ test('teacher fixed order uses the five imported placements and rejects edit ope
   await page.getByRole('button', { name: '載入教師藥局' }).click();
   await page.getByLabel('學生姓名').fill('工程測試');
   await page.getByRole('button', { name: '開始評量' }).click();
-  await expect(page.getByRole('heading', { name: edition.cases[0].title })).toBeVisible();
+  await expect(page.locator('[data-service-state]')).toHaveAttribute('data-service-state', 'entering');
+  await expect(page.locator('output[aria-label="作答秒數"]')).toHaveCount(0);
+  const scene = page.locator('[aria-label="3D 藥局總覽"]');
+  await expect(scene.locator('canvas')).toHaveAttribute('data-scene-ready', 'true');
+  await scene.screenshot({ path: test.info().outputPath('patient-arrival.png') });
+  await expect(page.getByRole('button', { name: '開啟病患對話' })).toBeVisible();
+  await scene.screenshot({ path: test.info().outputPath('patient-at-counter.png') });
+  await startService(page);
+  await expect(page.getByText(edition.cases[0].prompt, { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /藥局沒有賣|我要進貨/ })).toHaveCount(0);
   await pick(page, 'OTC-02', 0);
   await submit(page);
-  await expect(page.getByText(/準確率 100.0%/)).toBeVisible();
-  await page.getByRole('button', { name: '下一題' }).click();
-  await expect(page.getByRole('heading', { name: edition.cases[1].title })).toBeVisible();
+  await expect(page.getByText(/準確率 100.0%/)).toHaveCount(0);
+  await expect(page.getByText('已完成這位病患的服務！')).toBeVisible();
+  await page.getByRole('button', { name: '接待下一位' }).click();
+  await startService(page);
+  await expect(page.locator('.prescription-sheet')).toContainText(edition.cases[1].prompt);
   await pick(page, 'RX-01', 0);
   await submit(page);
-  await expect(page.getByText('處方三欄完全符合。')).toBeVisible();
+  await expect(page.getByText('處方三欄完全符合。')).toHaveCount(0);
   await expectResults(page);
 });
 
@@ -94,7 +116,8 @@ test('personal uses self-stocked items with both imported questions', async ({ p
   }
   await page.getByRole('button', { name: '返回藥局總覽' }).click();
   await page.getByRole('button', { name: '開始營業' }).click();
-  await expect(page.getByRole('heading', { name: edition.cases[0].title })).toBeVisible();
+  await startService(page);
+  await expect(page.getByText(edition.cases[0].prompt, { exact: true })).toBeVisible();
   await pick(page, 'OTC-01', 0);
   const catalogue = page.getByRole('region', { name: '藥架目錄' });
   await expect(catalogue.getByRole('button', { name: /第 1 格/ })).toContainText(items[0].genericName);
@@ -106,12 +129,14 @@ test('personal uses self-stocked items with both imported questions', async ({ p
   await page.getByRole('button', { name: '確定選擇' }).click();
   await expect(page.getByRole('list', { name: '已選品項' }).getByRole('listitem')).toHaveCount(1);
   await submit(page);
-  await expect(page.getByText(/準確率 100.0%/)).toBeVisible();
-  await page.getByRole('button', { name: '下一題' }).click();
-  await expect(page.getByRole('heading', { name: edition.cases[1].title })).toBeVisible();
+  await expect(page.getByText(/準確率 100.0%/)).toHaveCount(0);
+  await expect(page.getByText('已完成這位病患的服務！')).toBeVisible();
+  await page.getByRole('button', { name: '接待下一位' }).click();
+  await startService(page);
+  await expect(page.locator('.prescription-sheet')).toContainText(edition.cases[1].prompt);
   await pick(page, 'OTC-01', 1);
   await submit(page);
-  await expect(page.getByText('處方三欄完全符合。')).toBeVisible();
+  await expect(page.getByText('處方三欄完全符合。')).toHaveCount(0);
   await expectResults(page);
 });
 
@@ -119,11 +144,13 @@ test('empty personal stock retains both natural unavailability cases', async ({ 
   const edition = await openDemo(page, './?layout=c05');
   await page.getByRole('button', { name: '開始營業' }).click();
   for (const [index, question] of edition.cases.entries()) {
-    await expect(page.getByRole('heading', { name: question.title })).toBeVisible();
+    await startService(page);
+    await expect(page.locator('.operation-prompt')).toContainText(question.prompt);
     await page.getByRole('button', { name: '抱歉，這個我們藥局沒有賣', exact: true }).click();
     await submit(page);
-    await expect(page.getByText(/準確率 100.0%/)).toBeVisible();
-    if (index === 0) await page.getByRole('button', { name: '下一題' }).click();
+    await expect(page.getByText(/準確率 100.0%/)).toHaveCount(0);
+  await expect(page.getByText('已完成這位病患的服務！')).toBeVisible();
+    if (index === 0) await page.getByRole('button', { name: '接待下一位' }).click();
   }
   await expectResults(page);
 });
@@ -153,6 +180,12 @@ test.describe('tablet touch and keyboard confirmation', () => {
     await page.getByRole('button', { name: '載入教師藥局' }).tap();
     await page.getByLabel('學生姓名').fill('觸控驗收');
     await page.getByRole('button', { name: '開始評量' }).tap();
+    await expect(page.getByRole('button', { name: '提交答案' })).toHaveCount(0);
+    const marker = page.getByRole('button', { name: '開啟病患對話' });
+    await expect(marker).toBeVisible();
+    await marker.tap();
+    await expect(page.getByRole('button', { name: '提交答案' })).toHaveCount(0);
+    await page.getByRole('button', { name: '了解需求，開始服務' }).tap();
 
     const catalogue = page.getByRole('region', { name: '藥架目錄' });
     const dialog = page.getByRole('dialog', { name: '藥品標籤' });
@@ -219,9 +252,11 @@ test.describe('tablet touch and keyboard confirmation', () => {
     await expect(dialog).toHaveCount(0);
     await expect(selected).toHaveCount(2);
     await submit(page);
-    await expect(page.getByText(/準確率 100.0%/)).toBeVisible();
-    await page.getByRole('button', { name: '下一題' }).tap();
+    await expect(page.getByText(/準確率 100.0%/)).toHaveCount(0);
+  await expect(page.getByText('已完成這位病患的服務！')).toBeVisible();
+    await page.getByRole('button', { name: '接待下一位' }).tap();
 
+    await startService(page);
     await expect(page.getByRole('heading', { name: '藥袋' })).toBeVisible();
     await rack('OTC-02');
     await select3DSlot(page, 0, true);
@@ -234,9 +269,88 @@ test.describe('tablet touch and keyboard confirmation', () => {
     await expect(selected).toHaveCount(1);
     await expect(selected).toContainText(edition.pharmacy.medicines.find(({ id }) => id === 'A10BA02')!.genericName);
     await submit(page);
-    await expect(page.getByText('處方三欄完全符合。')).toBeVisible();
+    await expect(page.getByText('處方三欄完全符合。')).toHaveCount(0);
     await expect(catalogue.getByRole('button')).toHaveCount(1);
     await select3DSlot(page, 0, true);
     await expect(dialog).toHaveCount(0);
   });
+});
+
+test('reduced motion and repeat dialogue preserve the service clock across submission', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const base = new Date('2026-12-01T02:00:00Z').getTime();
+  await page.clock.setFixedTime(base);
+  await page.route('**/simulation/dialogue.json', (route) => route.fulfill({ json: {
+    schemaVersion: 1, personalSourceVersion: 'demo-case-source-v1', teacherVersion: 'demo-teacher-v1',
+    cases: { OTC_DEMO_01: { name: '欄位測試病患', speech: '這是與正式需求獨立的測試對話。' } },
+  } }));
+  await openDemo(page, './?layout=c05');
+  await page.getByRole('button', { name: '開始營業' }).click();
+  const state = page.locator('[data-service-state]');
+  const time = page.locator('output[aria-label="作答秒數"]');
+  const marker = page.getByRole('button', { name: '開啟病患對話' });
+  await expect(marker).toBeVisible();
+  await expect(state).toHaveAttribute('data-service-state', 'waiting_for_dialog');
+  await expect(time).toHaveCount(0);
+  await marker.focus();
+  await page.keyboard.press('Enter');
+  await expect(state).toHaveAttribute('data-service-state', 'dialog_open');
+  await expect(page.getByRole('dialog', { name: '欄位測試病患' })).toContainText('這是與正式需求獨立的測試對話。');
+  await expect(page.locator('.operation-prompt')).toHaveCount(0);
+  await expect(time).toHaveCount(0);
+  await page.clock.setFixedTime(base + 30_000);
+  await page.keyboard.press('Escape');
+  await expect(state).toHaveAttribute('data-service-state', 'waiting_for_dialog');
+  await marker.click();
+  await page.getByRole('button', { name: '了解需求，開始服務' }).click();
+  await expect(time).toHaveText('0.0');
+  const patience = page.locator('.operation-patience');
+  await expect(patience).toHaveAttribute('data-tone', 'green');
+  await page.clock.setFixedTime(base + 61_000);
+  await expect(time).toHaveText('31.0');
+  await expect(patience).toHaveAttribute('data-tone', 'yellow');
+  await page.getByRole('button', { name: '重看病患對話' }).click();
+  await page.clock.setFixedTime(base + 79_000);
+  await expect(time).toHaveText('49.0');
+  await expect(patience).toHaveAttribute('data-tone', 'red');
+  await page.getByRole('button', { name: '返回服務' }).click();
+  await page.clock.setFixedTime(base + 94_000);
+  await expect(time).toHaveText('64.0');
+  await expect(patience).toHaveAttribute('data-tone', 'expired');
+  await page.getByRole('button', { name: '抱歉，這個我們藥局沒有賣', exact: true }).click();
+  await submit(page);
+  await expect(state).toHaveAttribute('data-service-state', 'submitted');
+  await page.clock.setFixedTime(base + 104_000);
+  await expect(time).toHaveText('64.0');
+  await expect(page.getByText(/教師解析|速度分/)).toHaveCount(0);
+  await page.getByRole('button', { name: '接待下一位' }).click();
+  await expect(time).toHaveCount(0);
+  await startService(page);
+  await expect(time).toHaveText('0.0');
+  await expect(patience).toHaveAttribute('data-tone', 'green');
+  await page.getByRole('button', { name: '抱歉，這個我們藥局沒有賣', exact: true }).click();
+  await submit(page);
+  await page.getByRole('button', { name: '結束營業，查看成果' }).click();
+  await expect(page.locator('.result-score')).toHaveText('99.3 分！');
+});
+
+test('teacher dialogue and requirements remain readable when WebGL cannot start', async ({ page }) => {
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+      value(this: HTMLCanvasElement, id: string, options?: object) {
+        if (id.startsWith('webgl') || id === 'experimental-webgl') return null;
+        return Reflect.apply(getContext, this, [id, options]);
+      },
+    });
+  });
+  const edition = await openDemo(page);
+  await page.getByRole('button', { name: '教師指定藥局', exact: true }).click();
+  await page.getByLabel('教師代碼').fill('DEMO31');
+  await page.getByRole('button', { name: '載入教師藥局' }).click();
+  await page.getByLabel('學生姓名').fill('無 WebGL 驗收');
+  await page.getByRole('button', { name: '開始評量' }).click();
+  await expect(page.getByText(/無法顯示 3D 藥局|無法啟用 WebGL/)).toBeVisible();
+  await startService(page);
+  await expect(page.getByText(edition.cases[0].prompt, { exact: true })).toBeVisible();
 });
