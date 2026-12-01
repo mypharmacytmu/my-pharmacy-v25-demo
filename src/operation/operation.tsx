@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { formLabel, type RackId } from '../model';
+import { formLabel, type Medicine, type RackId } from '../model';
 import { Scene } from '../scene';
 import type { SimulationCase, StudentAnswer } from '../simulation/model';
 import {
@@ -63,6 +63,9 @@ function Question({ run, question, dispatch }: {
   const [reset, setReset] = useState(0);
   const [elapsed, setElapsed] = useState(0);
   const [message, setMessage] = useState('');
+  const [highlightedSlot, setHighlightedSlot] = useState<number>();
+  const [pendingSlot, setPendingSlot] = useState<number>();
+  const sceneFocus = useRef<HTMLDivElement>(null);
   const readClock = useRef<() => number>(() => NaN);
   const startHeading = useRef<HTMLHeadingElement>(null);
   const runIndex = run.session.activeIndex;
@@ -74,6 +77,11 @@ function Question({ run, question, dispatch }: {
   const limit = question.kind === 'otc' ? question.maxDistinctMedicines : 1;
   const rack = run.scene.racks.find(({ id }) => id === rackId);
   const snapshot = operationSnapshot(run);
+  const pendingId = rack && pendingSlot !== undefined && !locked
+    ? selectableSlot(snapshot, rack.id, pendingSlot) : undefined;
+  const pendingMedicine = run.scene.catalog.find(({ id }) => id === pendingId);
+  const atLimit = question.kind === 'otc' && Boolean(pendingId && !ids.includes(pendingId) && ids.length >= limit);
+  const basket = question.kind === 'otc' ? '購物籃' : '藥袋';
   const taxonomy = mode === 'teacher' ? run.session.publication.edition.taxonomy : run.taxonomy;
   const indication = (id: string) => taxonomy?.indications.find((item) => item.id === id)?.label ?? id;
   const allergy = (id: string) => taxonomy?.drugClasses.find((item) => item.id === id)?.label ?? id;
@@ -106,7 +114,19 @@ function Question({ run, question, dispatch }: {
   function pickSlot(index: number) {
     if (locked || !rack) return;
     const id = selectableSlot(snapshot, rack.id, index);
-    if (id) change(addDraftMedicine(draft, id, question));
+    if (id) setPendingSlot(index);
+  }
+  function closeLabel() {
+    setPendingSlot(undefined);
+  }
+  function confirmSelection() {
+    if (pendingId && !atLimit) change(addDraftMedicine(draft, pendingId, question));
+    closeLabel();
+  }
+  function openRack(id?: RackId) {
+    setHighlightedSlot(undefined);
+    setPendingSlot(undefined);
+    setRackId(id);
   }
   function camera(next: 'overview' | 'entrance') {
     setView(next);
@@ -125,25 +145,38 @@ function Question({ run, question, dispatch }: {
     <div className="operation-grid">
       <div>
         <div className="actions operation-tools">
-          {rack && <button onClick={() => setRackId(undefined)}>返回藥局總覽</button>}
+          {rack && <button onClick={() => openRack()}>返回藥局總覽</button>}
           {run.scene.layout === 'c05' && !rack && <button onClick={() => camera('entrance')}>入口視角</button>}
           <button onClick={() => camera('overview')}>恢復預設視角</button>
         </div>
-        <Scene game={run.scene} rack={rack} reset={reset} view={view} onRack={setRackId} onSlot={locked ? undefined : pickSlot} />
+        <div ref={sceneFocus} tabIndex={-1}>
+          <Scene game={run.scene} rack={rack} reset={reset} view={view} onRack={openRack}
+            highlightedSlot={highlightedSlot} onSlot={locked ? undefined : pickSlot} />
+        </div>
         {!rack && <nav className="position-list" aria-label="選擇藥架">
           {run.scene.racks.map(({ id, name }) =>
-            <button key={id} onClick={() => setRackId(id)}>{id}{name && ` · ${name}`}</button>)}
+            <button key={id} onClick={() => openRack(id)}>{id}{name && ` · ${name}`}</button>)}
         </nav>}
-        {rack && <div className="actions" aria-label="可選格位">
-          {Object.entries(rack.items).map(([slot, id]) => {
-            const item = run.scene.catalog.find((medicine) => medicine.id === id);
-            if (!item) return null;
-            return <button key={slot} disabled={locked || !selectableSlot(snapshot, rack.id, Number(slot))}
-              onClick={() => pickSlot(Number(slot))}>選取 {item.genericName}（第 {Number(slot) + 1} 格）</button>;
-          })}
-        </div>}
       </div>
       <aside className="panel">
+        {rack && <section aria-label="藥架目錄">
+          <h2>{rack.id} 藥架目錄</h2>
+          {Object.keys(rack.items).length === 0 ? <p>此藥架尚未上架藥品。</p> :
+            <ul className="operation-catalog">{Object.entries(rack.items).map(([slot, id]) => {
+              const item = run.scene.catalog.find((medicine) => medicine.id === id);
+              if (!item) return null;
+              const index = Number(slot);
+              const selectable = Boolean(selectableSlot(snapshot, rack.id, index));
+              return <li key={slot}>
+                <button aria-pressed={highlightedSlot === index} onClick={() => setHighlightedSlot(index)}>
+                  <strong>{item.genericName}</strong>
+                  <span>{item.strength} · {formLabel(item.dosageFormId)}</span>
+                  {item.brand && <span>{item.brand}</span>}
+                  <span>第 {index + 1} 格{!selectable && ' · 不可選'}</span>
+                </button>
+              </li>;
+            })}</ul>}
+        </section>}
         <h2>案例與作答</h2>
         <p className="operation-prompt">{question.prompt}</p>
         {question.kind === 'otc' && <>
@@ -153,8 +186,12 @@ function Question({ run, question, dispatch }: {
         </>}
         <p>品項上限 {limit} · 目標 {question.targetSeconds} 秒</p>
         <p>經過 <output aria-label="作答秒數">{formatScore(attempt?.scoring.elapsedSeconds ?? elapsed)}</output> 秒</p>
+        <label className="operation-patience">病患耐心
+          <progress max={question.targetSeconds}
+            value={Math.max(0, question.targetSeconds - (attempt?.scoring.elapsedSeconds ?? elapsed))} />
+        </label>
         {!attempt && <>
-          <h3>答案草稿</h3>
+          <h3>{basket}</h3>
           {draft?.kind === 'unavailable' ? <p>{decline}</p> : ids.length === 0 ? <p>尚未選藥。</p> :
             <ul aria-label="已選品項">{ids.map((id) => {
               const item = run.scene.catalog.find((medicine) => medicine.id === id);
@@ -163,7 +200,6 @@ function Question({ run, question, dispatch }: {
                   aria-label={`移除 ${item?.genericName ?? id}`}>移除</button>
               </li>;
             })}</ul>}
-          {ids.length > limit && <p role="status">目前超過品項上限。</p>}
           <div className="actions">
             {mode === 'personal' && <button onClick={() =>
               change(draft?.kind === 'unavailable' ? null : { kind: 'unavailable' })}>
@@ -185,5 +221,47 @@ function Question({ run, question, dispatch }: {
         </>}
       </aside>
     </div>
+    {pendingMedicine && <MedicineLabel medicine={pendingMedicine} atLimit={atLimit}
+      onCancel={closeLabel} onConfirm={confirmSelection} restoreFocus={() => sceneFocus.current?.focus()} />}
   </>;
+}
+
+function MedicineLabel({ medicine, atLimit, onCancel, onConfirm, restoreFocus }: {
+  medicine: Medicine;
+  atLimit: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+  restoreFocus: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    cancel.current?.focus();
+    return () => element.close();
+  }, []);
+
+  function finish(action: () => void) {
+    dialog.current?.close();
+    restoreFocus();
+    action();
+  }
+
+  return <dialog ref={dialog} className="medicine-label" aria-labelledby="medicine-label-title"
+    onCancel={(event) => { event.preventDefault(); finish(onCancel); }}>
+    <h2 id="medicine-label-title">藥品標籤</h2>
+    <dl>
+      <dt>學名 Generic Name</dt><dd>{medicine.genericName}</dd>
+      {medicine.brand && <><dt>商品名 Brand Name</dt><dd>{medicine.brand}</dd></>}
+      <dt>劑量 Strength</dt><dd>{medicine.strength}</dd>
+      <dt>劑型 Dosage Form</dt><dd>{formLabel(medicine.dosageFormId)}</dd>
+    </dl>
+    {atLimit && <p role="status">購物籃已達本題品項上限。請先移除一項。</p>}
+    <div className="actions">
+      <button ref={cancel} onClick={() => finish(onCancel)}>取消</button>
+      <button className="primary" disabled={atLimit} onClick={() => finish(onConfirm)}>確定選擇</button>
+    </div>
+  </dialog>;
 }

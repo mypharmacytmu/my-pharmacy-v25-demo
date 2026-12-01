@@ -73,6 +73,7 @@ function Shelf({
   game,
   close,
   highlight,
+  highlightedSlot,
   onSlot,
   overlay,
 }: {
@@ -81,6 +82,7 @@ function Shelf({
   game: Game;
   close: boolean;
   highlight?: boolean;
+  highlightedSlot?: number;
   onSlot?: (slot: number) => void;
 }) {
   const zone = rack.id.startsWith('RX') ? 'RX' : 'OTC';
@@ -131,6 +133,12 @@ function Shelf({
                   offsets={displayFor(slot, zone, templateFor(med)).offsets}
                   onSelect={() => onSlot?.(i)}
                 />
+              )}
+              {med && highlightedSlot === i && (
+                <mesh position={[0, h / 2, slotHitArea.z]} raycast={() => undefined}>
+                  <planeGeometry args={[w, h]} />
+                  <meshBasicMaterial color="#14c78b" transparent opacity={0.32} depthWrite={false} />
+                </mesh>
               )}
               {!med && (
                 <>
@@ -488,6 +496,7 @@ export function Scene({
   onAdd,
   onSlot,
   highlight,
+  highlightedSlot,
 }: {
   game: Game;
   rack?: Rack;
@@ -497,6 +506,7 @@ export function Scene({
   onAdd?: (id: RackId) => void;
   onSlot?: (i: number) => void;
   highlight?: boolean;
+  highlightedSlot?: number;
 }) {
   const c05 = game.layout === 'c05';
   const layoutPositions = c05 ? c05Positions : positions;
@@ -546,6 +556,7 @@ export function Scene({
               game={game}
               close
               highlight={highlight}
+              highlightedSlot={highlightedSlot}
               onSlot={onSlot}
             />
           </>

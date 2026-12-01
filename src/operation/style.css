@@ -10,3 +10,14 @@
 .operation-review, .operation-summary { overflow-wrap: anywhere; }
 .operation-review > article { border-top: 1px solid var(--line); padding-block: .5rem; }
 @media (max-width: 900px) { .operation-grid { grid-template-columns: minmax(0,1fr); } }
+.operation-catalog { display: grid; gap: .4rem; list-style: none; padding: 0; }
+.operation-catalog button { display: grid; width: 100%; text-align: left; overflow-wrap: anywhere; }
+.operation-catalog button[aria-pressed="true"] { outline: 2px solid #08734e; background: #e1f4ea; }
+.operation-patience { display: grid; gap: .2rem; margin-bottom: .75rem; }
+.operation-patience progress { width: 100%; }
+.medicine-label { box-sizing: border-box; width: min(28rem, calc(100% - 2rem)); padding: 1.25rem;
+  border: 1px solid #b1c8bd; border-radius: .8rem; color: #17342a; overflow-wrap: anywhere; }
+.medicine-label::backdrop { background: rgb(14 28 23 / 55%); }
+.medicine-label dt { font-weight: 700; }
+.medicine-label dd { margin: 0 0 .7rem; }
+.medicine-label button { min-height: 44px; }
