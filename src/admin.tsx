@@ -42,7 +42,7 @@ const emptyTheme = (): Theme => ({
 
 async function openDatabase() {
   return new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open('my-pharmacy-admin-v1', 1);
+    const request = indexedDB.open('my-pharmacy-v25-demo-admin-v1', 1);
     request.onupgradeneeded = () => request.result.createObjectStore('drafts');
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(new Error('無法開啟本機草稿資料庫。'));
