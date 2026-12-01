@@ -1,7 +1,7 @@
 name: Deploy the two-case DEMO
 on:
   push:
-    branches: [main]
+    branches: [main, feat/deploy-shelf-confirmation]
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,9 +23,11 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
       - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main'
         with:
           path: dist
   deploy:
+    if: github.ref == 'refs/heads/main'
     needs: verify
     outputs:
       url: ${{ steps.pages.outputs.page_url }}
